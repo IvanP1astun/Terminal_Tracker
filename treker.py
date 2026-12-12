@@ -173,14 +173,15 @@ class PyMonday:
         self.list_boards()
         board_num = input("\nВыберите номер доски: ").strip()
 
-        user_boards = [b for b in self.boards.values()
-                      if self.current_user in b["members"]]
+        user_boards = [
+            b for b in self.boards.values()
+            if self.current_user in b["members"]
+        ]
 
         try:
             board_index = int(board_num) - 1
             if 0 <= board_index < len(user_boards):
                 board = user_boards[board_index]
-                board_id = board["id"]
 
                 print(f"\nДобавление элемента в доску '{board['name']}'")
                 item_name = input("Название элемента: ").strip()
@@ -228,8 +229,10 @@ class PyMonday:
         self.list_boards()
         board_num = input("\nВыберите номер доски для просмотра: ").strip()
 
-        user_boards = [b for b in self.boards.values()
-                      if self.current_user in b["members"]]
+        user_boards = [
+            b for b in self.boards.values()
+            if self.current_user in b["members"]
+        ]
 
         try:
             board_index = int(board_num) - 1
@@ -430,8 +433,10 @@ class PyMonday:
         print("\n=== ПАНЕЛЬ УПРАВЛЕНИЯ ===")
 
         # Статистика
-        user_boards = [b for b in self.boards.values()
-                      if self.current_user in b["members"]]
+        user_boards = [
+            b for b in self.boards.values()
+            if self.current_user in b["members"]
+        ]
 
         total_items = 0
         items_by_status = {}
