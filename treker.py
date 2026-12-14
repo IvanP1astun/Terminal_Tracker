@@ -1,7 +1,30 @@
+import hashlib
+import hmac
 import json
 import os
 from datetime import datetime
-from typing import Dict, List, Optional
+from getpass import getpass
+
+PBKDF2_ITERATIONS = 200_000
+
+
+def hash_password(password, salt=None):
+    """Возвращает строку вида pbkdf2$<соль>$<хеш> (пароль не хранится)."""
+    salt = salt or os.urandom(16).hex()
+    digest = hashlib.pbkdf2_hmac(
+        'sha256', password.encode('utf-8'), bytes.fromhex(salt),
+        PBKDF2_ITERATIONS,
+    ).hex()
+    return f'pbkdf2${salt}${digest}'
+
+
+def verify_password(password, stored):
+    """Проверяет пароль по сохранённому хешу."""
+    try:
+        _, salt, _ = stored.split('$')
+    except ValueError:
+        return False
+    return hmac.compare_digest(hash_password(password, salt), stored)
 
 
 class PyMonday:
@@ -30,7 +53,7 @@ class PyMonday:
                     data = json.load(f)
                     self.users = data.get("users", {})
                     self.boards = data.get("boards", {})
-            except:
+            except (OSError, ValueError):
                 print("Ошибка загрузки данных. Начинаем с чистого листа.")
 
     def register_user(self):
@@ -43,11 +66,11 @@ class PyMonday:
             return
 
         name = input("Имя: ").strip()
-        password = input("Пароль: ").strip()
+        password = getpass("Пароль: ").strip()
 
         self.users[email] = {
             "name": name,
-            "password": password,
+            "password_hash": hash_password(password),
             "created_at": datetime.now().isoformat()
         }
         self.save_data()
@@ -57,9 +80,9 @@ class PyMonday:
         """Вход в систему"""
         print("\n=== ВХОД ===")
         email = input("Email: ").strip()
-        password = input("Пароль: ").strip()
+        password = getpass("Пароль: ").strip()
 
-        if email in self.users and self.users[email]["password"] == password:
+        if self.check_credentials(email, password):
             self.current_user = email
             print(f"Добро пожаловать, {self.users[email]['name']}!")
             return True
@@ -67,10 +90,34 @@ class PyMonday:
             print("Неверный email или пароль!")
             return False
 
+    def check_credentials(self, email, password):
+        """Проверка пароля; старые открытые пароли переводятся в хеш."""
+        user = self.users.get(email)
+        if not user:
+            return False
+        if "password_hash" in user:
+            return verify_password(password, user["password_hash"])
+        if user.get("password") == password:
+            user["password_hash"] = hash_password(password)
+            del user["password"]
+            self.save_data()
+            return True
+        return False
+
     def logout(self):
         """Выход из системы"""
         self.current_user = None
         print("Вы вышли из системы.")
+
+    @staticmethod
+    def _next_id(prefix, existing):
+        """Следующий свободный идентификатор вида prefix_N."""
+        numbers = [
+            int(key.rsplit("_", 1)[1]) for key in existing
+            if key.startswith(prefix + "_")
+            and key.rsplit("_", 1)[1].isdigit()
+        ]
+        return f"{prefix}_{max(numbers, default=0) + 1}"
 
     def create_board(self):
         """Создание новой доски"""
@@ -80,7 +127,7 @@ class PyMonday:
 
         print("\n=== СОЗДАНИЕ ДОСКИ ===")
         board_name = input("Название доски: ").strip()
-        board_id = f"board_{len(self.boards) + 1}"
+        board_id = self._next_id("board", self.boards)
 
         self.boards[board_id] = {
             "id": board_id,
@@ -126,14 +173,15 @@ class PyMonday:
         self.list_boards()
         board_num = input("\nВыберите номер доски: ").strip()
 
-        user_boards = [b for b in self.boards.values() 
-                      if self.current_user in b["members"]]
+        user_boards = [
+            b for b in self.boards.values()
+            if self.current_user in b["members"]
+        ]
 
         try:
             board_index = int(board_num) - 1
             if 0 <= board_index < len(user_boards):
                 board = user_boards[board_index]
-                board_id = board["id"]
 
                 print(f"\nДобавление элемента в доску '{board['name']}'")
                 item_name = input("Название элемента: ").strip()
@@ -149,7 +197,7 @@ class PyMonday:
                     col_index = int(col_choice) - 1
                     if 0 <= col_index < len(board["columns"]):
                         status = board["columns"][col_index]
-                        item_id = f"item_{len(board['items']) + 1}"
+                        item_id = self._next_id("item", board["items"])
 
                         board["items"][item_id] = {
                             "id": item_id,
@@ -181,8 +229,10 @@ class PyMonday:
         self.list_boards()
         board_num = input("\nВыберите номер доски для просмотра: ").strip()
 
-        user_boards = [b for b in self.boards.values() 
-                      if self.current_user in b["members"]]
+        user_boards = [
+            b for b in self.boards.values()
+            if self.current_user in b["members"]
+        ]
 
         try:
             board_index = int(board_num) - 1
@@ -256,7 +306,7 @@ class PyMonday:
             col_index = int(col_choice) - 1
             if 0 <= col_index < len(board["columns"]):
                 status = board["columns"][col_index]
-                item_id = f"item_{len(board['items']) + 1}"
+                item_id = self._next_id("item", board["items"])
 
                 board["items"][item_id] = {
                     "id": item_id,
@@ -383,8 +433,10 @@ class PyMonday:
         print("\n=== ПАНЕЛЬ УПРАВЛЕНИЯ ===")
 
         # Статистика
-        user_boards = [b for b in self.boards.values() 
-                      if self.current_user in b["members"]]
+        user_boards = [
+            b for b in self.boards.values()
+            if self.current_user in b["members"]
+        ]
 
         total_items = 0
         items_by_status = {}
@@ -493,7 +545,7 @@ def main():
         test_email = "demo@example.com"
         app.users[test_email] = {
             "name": "Демо Пользователь",
-            "password": "demo123",
+            "password_hash": hash_password("demo123"),
             "created_at": datetime.now().isoformat()
         }
 
